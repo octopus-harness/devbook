@@ -1,42 +1,49 @@
 module Api
   module V1
     class PromptsController < BaseController
-      before_action :set_prompt, only: %i[show update destroy toggle_pin]
+      before_action :set_prompt, only: %i[update destroy toggle_pin]
 
       def index
-        scope = Prompt.all
+        cache_key = "prompts/index/project=#{params[:project_id]}/scope=#{params[:scope]}/pinned=#{params[:pinned]}/q=#{params[:q].to_s.strip}/limit=#{params[:limit]}/offset=#{params[:offset]}"
+        render_cached_json(cache_key) do
+          scope = Prompt.all
 
-        if params[:project_id].present?
-          scope = scope.where(project_id: params[:project_id])
-        elsif params[:scope] == "standalone"
-          scope = scope.standalone
+          if params[:project_id].present?
+            scope = scope.where(project_id: params[:project_id])
+          elsif params[:scope] == "standalone"
+            scope = scope.standalone
+          end
+
+          if params[:pinned].present?
+            scope = params[:pinned].to_s == "true" ? scope.where(pinned: true) : scope.where(pinned: false)
+          end
+
+          if params[:q].present?
+            scope = scope.search(params[:q])
+          end
+
+          # Preserve pinned ordering if specifically requested or default recent
+          scope = if params[:pinned].to_s == "true"
+            scope.pinned
+          else
+            scope.recent
+          end
+
+          paginated_prompts, meta = paginate_scope(scope)
+          {
+            prompts: paginated_prompts.map { |p| prompt_json(p, include_body: true) },
+            meta: meta
+          }
         end
-
-        if params[:pinned].present?
-          scope = params[:pinned].to_s == "true" ? scope.where(pinned: true) : scope.where(pinned: false)
-        end
-
-        if params[:q].present?
-          scope = scope.search(params[:q])
-        end
-
-        # Preserve pinned ordering if specifically requested or default recent
-        scope = if params[:pinned].to_s == "true"
-          scope.pinned
-        else
-          scope.recent
-        end
-
-        paginated_prompts, meta = paginate_scope(scope)
-        render json: {
-          prompts: paginated_prompts.map { |p| prompt_json(p, include_body: true) },
-          meta: meta
-        }
       end
 
       def show
         render_md = params[:render_markdown].to_s == "true" || params[:render_markdown].to_s == "1"
-        render json: prompt_json(@prompt, include_body: true, render_markdown: render_md, include_attachments: true)
+        cache_key = "prompts/show/#{params[:id]}/rm=#{render_md}/host=#{request.base_url}"
+        render_cached_json(cache_key) do
+          prompt = Prompt.find(params[:id])
+          prompt_json(prompt, include_body: true, render_markdown: render_md, include_attachments: true)
+        end
       end
 
       def create
@@ -74,13 +81,7 @@ module Api
       end
 
       def reorder_pinned
-        prompt_ids = params[:prompt_ids] || []
-
-        Prompt.transaction do
-          prompt_ids.each_with_index do |id, index|
-            Prompt.where(id: id, pinned: true).update_all(pinned_position: index + 1)
-          end
-        end
+        Prompt.reorder_pinned!(params[:prompt_ids])
 
         render json: { status: "ok", message: "Pinned prompts reordered successfully" }
       end

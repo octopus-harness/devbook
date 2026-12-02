@@ -1,24 +1,30 @@
 module Api
   module V1
     class ProjectsController < BaseController
-      before_action :set_project, only: %i[show update destroy]
+      before_action :set_project, only: %i[update destroy]
 
       def index
-        scope = Project.order(:name)
-        if params[:q].present?
-          query = "%#{ActiveRecord::Base.sanitize_sql_like(params[:q].to_s.strip)}%"
-          scope = scope.where("name ILIKE :q OR description ILIKE :q", q: query)
-        end
+        cache_key = "projects/index/q=#{params[:q].to_s.strip}/limit=#{params[:limit]}/offset=#{params[:offset]}"
+        render_cached_json(cache_key) do
+          scope = Project.order(:name)
+          if params[:q].present?
+            query = "%#{ActiveRecord::Base.sanitize_sql_like(params[:q].to_s.strip)}%"
+            scope = scope.where("name ILIKE :q OR description ILIKE :q", q: query)
+          end
 
-        paginated_projects, meta = paginate_scope(scope)
-        render json: {
-          projects: paginated_projects.map { |project| project_json(project) },
-          meta: meta
-        }
+          paginated_projects, meta = paginate_scope(scope)
+          {
+            projects: paginated_projects.map { |project| project_json(project) },
+            meta: meta
+          }
+        end
       end
 
       def show
-        render json: project_json(@project, include_prompts: true)
+        render_cached_json("projects/show/#{params[:id]}") do
+          project = Project.find(params[:id])
+          project_json(project, include_prompts: true)
+        end
       end
 
       def create

@@ -75,13 +75,7 @@ class PromptsController < ApplicationController
   end
 
   def reorder_pinned
-    prompt_ids = params[:prompt_ids] || []
-
-    Prompt.transaction do
-      prompt_ids.each_with_index do |id, index|
-        Prompt.where(id: id, pinned: true).update_all(pinned_position: index + 1)
-      end
-    end
+    Prompt.reorder_pinned!(params[:prompt_ids])
 
     respond_to do |format|
       format.json { render json: { status: :ok } }
