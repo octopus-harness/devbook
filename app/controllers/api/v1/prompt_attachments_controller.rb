@@ -1,12 +1,16 @@
 module Api
   module V1
     class PromptAttachmentsController < BaseController
-      before_action :set_prompt
+      before_action :set_prompt, only: %i[create destroy]
 
       def index
-        render json: {
-          attachments: @prompt.files.map { |file| attachment_json(file) }
-        }
+        cache_key = "prompts/#{params[:id]}/attachments/index/host=#{request.base_url}"
+        render_cached_json(cache_key) do
+          prompt = Prompt.find(params[:id])
+          {
+            attachments: prompt.files.map { |file| attachment_json(file) }
+          }
+        end
       end
 
       def create
